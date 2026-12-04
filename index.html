@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3b5bdb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Pitch Trainer</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--tx:#1d1d1b;--mut:#6b6a66;--bd:#dcdad4;--ac:#3b5bdb;--acx:#fff;--ok:#2f9e44;--bad:#e03131;--hint:#f59f00;--wk:#fff;--bk:#1d1d1b}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--card:#222221;--tx:#efeeea;--mut:#9b9a95;--bd:#3a3936;--ac:#748ffc;--acx:#10131f;--wk:#f1efe8;--bk:#111}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
+#app{max-width:820px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) 14px 40px}
+h1{font-size:22px;margin:0}
+.sub{color:var(--mut);margin:2px 0 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0}
+.lbl{color:var(--mut);font-size:12.5px;min-width:78px}
+.seg{display:inline-flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--tx);padding:7px 13px;cursor:pointer;font:inherit}
+.seg button+button{border-left:1px solid var(--bd)}
+.seg button.act{background:var(--ac);color:var(--acx)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip,.btn{border:1px solid var(--bd);background:transparent;color:var(--tx);border-radius:999px;padding:6px 12px;cursor:pointer;font:inherit}
+.chip.act{background:var(--ac);color:var(--acx);border-color:var(--ac)}
+.chip.sm{padding:5px 9px;min-width:40px}
+.btn{border-radius:10px;padding:9px 16px}
+.btn.pri{background:var(--ac);color:var(--acx);border-color:var(--ac);font-weight:600}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.big{font-size:19px;font-weight:600;margin:4px 0 10px}
+.fb{margin-top:10px;padding:10px 12px;border-radius:10px;font-weight:500}
+.fb.ok{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.fb.bad{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.stats{display:flex;gap:18px;color:var(--mut);font-size:13px;margin-top:10px}
+.stats b{color:var(--tx)}
+#kb{position:relative;display:flex;height:170px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.w{flex:1;background:var(--wk);border:1px solid #8886;border-radius:0 0 6px 6px;position:relative;cursor:pointer;display:flex;align-items:flex-end;justify-content:center;padding-bottom:5px;font-size:10px;color:#555}
+.b{position:absolute;top:0;height:62%;background:var(--bk);border-radius:0 0 4px 4px;z-index:2;cursor:pointer;border:1px solid #000}
+.on{background:var(--ac)!important}
+.ok{background:var(--ok)!important;color:#fff}
+.bad{background:var(--bad)!important;color:#fff}
+.hint{background:var(--hint)!important;color:#000}
+.small{font-size:12.5px;color:var(--mut)}
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>🎹 Pitch Trainer</h1>
+  <p class="sub">Latihan telinga · 2 oktaf (C3–C5) · piano &amp; gitar</p>
+  <div class="card" id="settings"></div>
+  <div class="card" id="stage"></div>
+  <div class="row" style="margin:0 0 10px"><span class="lbl" style="min-width:0">Referensi C</span><button class="btn" data-ref="48">C3</button><button class="btn" data-ref="60">C4</button><button class="btn" data-ref="72">C5</button></div>
+  <div id="kb"></div>
+</div>
+<script>
+const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const nn=m=>NAMES[m%12]+(Math.floor(m/12)-1);
+const LOW=48,HIGH=72;
+const Q={maj:{n:'Mayor',iv:[0,4,7]},min:{n:'Minor',iv:[0,3,7]},dim:{n:'Diminished',iv:[0,3,6]},aug:{n:'Augmented',iv:[0,4,8]},dom7:{n:'Dominan 7',iv:[0,4,7,10]},maj7:{n:'Mayor 7',iv:[0,4,7,11]},min7:{n:'Minor 7',iv:[0,3,7,10]}};
+const INV=['Posisi standar','Inversi 1','Inversi 2','Inversi 3'];
+const build=(r,q,inv)=>{const a=Q[q].iv.map(i=>r+i);for(let k=0;k<inv;k++)a.push(a.shift()+12);return a};
+const fits=a=>a[0]>=LOW&&Math.max(...a)<=HIGH;
+const rnd=n=>Math.floor(Math.random()*n);
+
+const S={tab:'quiz',inst:'piano',mode:'note',q:new Set(['maj','min']),voicing:'mixed',showRoot:'1',style:'block',ignoreOct:'0',
+ cur:null,answered:false,score:0,total:0,streak:0,sel:{root:null,q:null,inv:null},fb:null,guess:null,
+ free:{root:0,q:'maj',inv:0},mark:{}};
+
+/* ---------- audio ---------- */
+let ctx,master;
+function ac(){
+  if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();const c=ctx.createDynamicsCompressor();master=ctx.createGain();master.gain.value=.65;master.connect(c);c.connect(ctx.destination);}
+  if(ctx.state==='suspended')ctx.resume();return ctx;
+}
+const freq=m=>440*Math.pow(2,(m-69)/12);
+function piano(m,t,v){
+  const f=freq(m),dur=m<60?3.4:2.4;
+  [[1,1],[2,.5],[3,.25],[4,.13],[5,.07]].forEach(([h,a],i)=>{
+    const o=ctx.createOscillator(),g=ctx.createGain();
+    o.type='sine';o.frequency.value=f*h;
+    const d=dur/(1+i*.9);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v*a,t+.006);g.gain.exponentialRampToValueAtTime(.0005,t+d);
+    o.connect(g);g.connect(master);o.start(t);o.stop(t+d+.05);
+  });
+}
+const gc={};
+function gbuf(m){
+  if(gc[m])return gc[m];
+  const sr=ctx.sampleRate,N=Math.max(2,Math.round(sr/freq(m))),len=Math.floor(sr*2.8);
+  const b=ctx.createBuffer(1,len,sr),d=b.getChannelData(0);
+  for(let i=0;i<N;i++)d[i]=Math.random()*2-1;
+  for(let i=1;i<N;i++)d[i]=.5*d[i]+.5*d[i-1];
+  for(let i=N;i<len;i++)d[i]=.5*(d[i-N]+(i-N-1>=0?d[i-N-1]:d[i-N]))*.9975;
+  return gc[m]=b;
+}
+function guitar(m,t,v){
+  const s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();
+  s.buffer=gbuf(m);f.type='lowpass';f.frequency.value=3800;
+  g.gain.setValueAtTime(v*1.1,t);g.gain.linearRampToValueAtTime(0,t+2.8);
+  s.connect(f);f.connect(g);g.connect(master);s.start(t);
+}
+function play(notes,chord,hide){
+  ac();
+  const t0=ctx.currentTime+.03,n=notes.length;
+  const gap=!chord?0:(S.style==='arp'?.34:(S.inst==='guitar'?.045:.012));
+  const v=chord?Math.min(.5,1.1/Math.sqrt(n)*.55):.5;
+  notes.forEach((m,i)=>{
+    const t=t0+i*gap;
+    (S.inst==='guitar'?guitar:piano)(m,t,v);
+    if(!hide)setTimeout(()=>flash(m),(t-ctx.currentTime)*1000);
+  });
+}
+function flash(m){const k=document.querySelector('[data-m="'+m+'"]');if(!k)return;k.classList.add('on');setTimeout(()=>k.classList.remove('on'),380)}
+
+/* ---------- keyboard ---------- */
+function buildKb(){
+  const kb=document.getElementById('kb');let h='',wi=0;const total=15;
+  for(let m=LOW;m<=HIGH;m++){
+    const pc=m%12,blk=[1,3,6,8,10].includes(pc);
+    if(!blk){h+=`<div class="w" data-m="${m}">${pc===0?nn(m):''}</div>`;wi++;}
+  }
+  wi=0;let bk='';
+  for(let m=LOW;m<=HIGH;m++){
+    const pc=m%12;
+    if([1,3,6,8,10].includes(pc)){
+      const w=.62/total*100;bk+=`<div class="b" data-m="${m}" style="width:${w}%;left:${wi/total*100-w/2}%"></div>`;
+    }else wi++;
+  }
+  kb.innerHTML=h+bk;
+  kb.addEventListener('pointerdown',e=>{const k=e.target.closest('[data-m]');if(!k)return;e.preventDefault();keyPress(+k.dataset.m)});
+}
+function paint(){
+  document.querySelectorAll('#kb [data-m]').forEach(k=>{
+    k.classList.remove('ok','bad','hint');
+    const c=S.mark[k.dataset.m];if(c)k.classList.add(c);
+  });
+}
+function keyPress(m){
+  play([m],false);
+  if(S.tab==='quiz'&&S.mode==='note'&&!S.answered){
+    S.guess=m;checkNote(m);
+  }
+}
+
+/* ---------- quiz logic ---------- */
+function enabledQ(){return [...S.q]}
+function maxInv(){return enabledQ().some(q=>Q[q].iv.length===4)?3:2}
+function newQ(){
+  S.answered=false;S.fb=null;S.guess=null;S.mark={};S.sel={root:null,q:null,inv:null};
+  if(S.mode==='note'){
+    S.cur={notes:[LOW+rnd(HIGH-LOW+1)]};
+  }else{
+    const qs=enabledQ().length?enabledQ():['maj'];
+    for(let tries=0;tries<200;tries++){
+      const q=qs[rnd(qs.length)],len=Q[q].iv.length;
+      let inv=0;
+      if(S.voicing==='inv')inv=1+rnd(len-1);
+      else if(S.voicing==='mixed')inv=rnd(len);
+      const r=LOW+rnd(25),notes=build(r,q,inv);
+      if(fits(notes)){S.cur={notes,q,inv,root:r%12};break}
+    }
+  }
+  paint();
+}
+function checkNote(m){
+  const c=S.cur.notes[0];
+  const ok=S.ignoreOct==='1'?m%12===c%12:m===c;
+  S.answered=true;S.total++;
+  if(ok){S.score++;S.streak++;S.fb={ok:true,t:'Benar! Itu '+nn(c)+'.'};}
+  else{S.streak=0;S.fb={ok:false,t:'Belum tepat. Kamu pilih '+nn(m)+', jawabannya '+nn(c)+'.'};S.mark[m]='bad';}
+  S.mark[c]='ok';paint();renderStage();
+}
+function checkChord(){
+  const c=S.cur,s=S.sel,wrong=[];
+  if(S.showRoot!=='1'&&s.root!==c.root)wrong.push('root');
+  if(s.q!==c.q)wrong.push('jenis');
+  if(S.voicing!=='std'&&s.inv!==c.inv)wrong.push('inversi');
+  S.answered=true;S.total++;
+  const ans=NAMES[c.root]+' '+Q[c.q].n+' · '+INV[c.inv]+' ('+c.notes.map(nn).join(' ')+')';
+  if(!wrong.length){S.score++;S.streak++;S.fb={ok:true,t:'Benar! '+ans}}
+  else{S.streak=0;S.fb={ok:false,t:'Salah di: '+wrong.join(', ')+'. Jawaban: '+ans}}
+  c.notes.forEach(m=>S.mark[m]='ok');paint();renderStage();
+}
+
+/* ---------- render ---------- */
+const seg=(k,o,cur)=>`<div class="seg">${o.map(([v,l])=>`<button data-set="${k}" data-v="${v}" class="${(cur??S[k])===v?'act':''}">${l}</button>`).join('')}</div>`;
+function renderSettings(){
+  let h=`<div class="row"><span class="lbl">Mode</span>${seg('tab',[['quiz','Latihan'],['free','Bebas']])}</div>
+  <div class="row"><span class="lbl">Instrumen</span>${seg('inst',[['piano','🎹 Piano'],['guitar','🎸 Gitar']])}</div>
+  <div class="row"><span class="lbl">Jenis</span>${seg('mode',[['note','Single note'],['chord','Chord']])}</div>`;
+  if(S.mode==='chord'){
+    h+=`<div class="row"><span class="lbl">Dimainkan</span>${seg('style',[['block','Serempak'],['arp','Arpeggio']])}</div>`;
+    if(S.tab==='quiz'){
+      h+=`<div class="row"><span class="lbl">Jenis chord</span><div class="chips">${Object.entries(Q).map(([k,v])=>`<button class="chip ${S.q.has(k)?'act':''}" data-tog="${k}">${v.n}</button>`).join('')}</div></div>
+      <div class="row"><span class="lbl">Voicing</span>${seg('voicing',[['std','Standar'],['inv','Inversi'],['mixed','Campur']])}</div>
+      <div class="row"><span class="lbl">Root</span>${seg('showRoot',[['1','Ditampilkan'],['0','Ditebak juga']])}</div>`;
+    }
+  }else if(S.tab==='quiz'){
+    h+=`<div class="row"><span class="lbl">Oktaf</span>${seg('ignoreOct',[['0','Harus tepat'],['1','Abaikan oktaf']])}</div>`;
+  }
+  document.getElementById('settings').innerHTML=h;
+}
+function freeNotes(){
+  const f=S.free,len=Q[f.q].iv.length;if(f.inv>=len)f.inv=0;
+  for(const base of [LOW,LOW+12]){const n=build(base+f.root,f.q,f.inv);if(fits(n))return n}
+  return null;
+}
+function renderStage(){
+  const el=document.getElementById('stage');let h='';
+  if(S.tab==='free'){
+    if(S.mode==='note'){h=`<div class="big">Mode bebas</div><p class="small">Klik tuts keyboard di bawah untuk mendengar tiap nada (C3–C5) dengan ${S.inst==='piano'?'piano':'gitar'}.</p>`}
+    else{
+      const f=S.free,len=Q[f.q].iv.length;
+      h=`<div class="big">Bangun chord</div>
+      <div class="row"><span class="lbl">Root</span><div class="chips">${NAMES.map((n,i)=>`<button class="chip sm ${f.root===i?'act':''}" data-fr="${i}">${n}</button>`).join('')}</div></div>
+      <div class="row"><span class="lbl">Jenis</span><div class="chips">${Object.entries(Q).map(([k,v])=>`<button class="chip ${f.q===k?'act':''}" data-fq="${k}">${v.n}</button>`).join('')}</div></div>
+      <div class="row"><span class="lbl">Posisi</span><div class="chips">${INV.slice(0,len).map((n,i)=>`<button class="chip ${f.inv===i?'act':''}" data-fi="${i}">${n}</button>`).join('')}</div></div>`;
+      const n=freeNotes();
+      h+=n?`<div class="row"><button class="btn pri" data-act="freeplay">▶ Putar chord</button><span class="small">${NAMES[f.root]} ${Q[f.q].n} · ${INV[f.inv]}: <b>${n.map(nn).join(' ')}</b></span></div>`
+          :`<p class="small">Kombinasi ini tidak muat dalam 2 oktaf (C3–C5). Coba root atau inversi lain.</p>`;
+    }
+    el.innerHTML=h;return;
+  }
+  const c=S.cur;
+  if(S.mode==='note'){
+    h=`<div class="big">Nada apa yang kamu dengar?</div><p class="small">Dengarkan, lalu klik tuts yang sesuai di keyboard.</p>`;
+  }else{
+    h=`<div class="big">${S.showRoot==='1'?'Root: '+NAMES[c.root]+' — ':''}Chord apa ini?</div>`;
+    if(S.showRoot!=='1')h+=`<div class="row"><span class="lbl">Root</span><div class="chips">${NAMES.map((n,i)=>`<button class="chip sm ${S.sel.root===i?'act':''}" data-sr="${i}" ${S.answered?'disabled':''}>${n}</button>`).join('')}</div></div>`;
+    h+=`<div class="row"><span class="lbl">Jenis</span><div class="chips">${(enabledQ().length?enabledQ():['maj']).map(k=>`<button class="chip ${S.sel.q===k?'act':''}" data-sq="${k}" ${S.answered?'disabled':''}>${Q[k].n}</button>`).join('')}</div></div>`;
+    if(S.voicing!=='std')h+=`<div class="row"><span class="lbl">Posisi</span><div class="chips">${INV.slice(0,maxInv()+1).map((n,i)=>`<button class="chip ${S.sel.inv===i?'act':''}" data-si="${i}" ${S.answered?'disabled':''}>${n}</button>`).join('')}</div></div>`;
+  }
+  h+=`<div class="row"><button class="btn pri" data-act="replay">▶ Putar soal</button>`;
+  if(S.mode==='chord'&&!S.answered){
+    const s=S.sel,ready=s.q&&(S.voicing==='std'||s.inv!=null)&&(S.showRoot==='1'||s.root!=null);
+    h+=`<button class="btn" data-act="check" ${ready?'':'disabled'}>Jawab</button>`;
+  }
+  if(S.answered)h+=`<button class="btn" data-act="next">Soal berikutnya →</button>`;
+  h+=`<button class="btn" data-act="skip">Lewati</button></div>`;
+  if(S.fb)h+=`<div class="fb ${S.fb.ok?'ok':'bad'}">${S.fb.t}</div>`;
+  const acc=S.total?Math.round(S.score/S.total*100):0;
+  h+=`<div class="stats"><span>Skor <b>${S.score}/${S.total}</b></span><span>Akurasi <b>${acc}%</b></span><span>Beruntun <b>${S.streak}</b></span></div>`;
+  el.innerHTML=h;
+}
+function full(){renderSettings();renderStage();paint()}
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;
+  const d=t.dataset;
+  if(d.ref){play([+d.ref],false)}
+  else if(d.set){
+    S[d.set]=d.v;
+    if(['tab','mode','voicing','showRoot','ignoreOct'].includes(d.set)){S.mark={};newQ()}
+    full();
+  }else if(d.tog){
+    if(S.q.has(d.tog)){if(S.q.size>1)S.q.delete(d.tog)}else S.q.add(d.tog);
+    newQ();full();
+  }else if(d.sr!=null){S.sel.root=+d.sr;renderStage()}
+  else if(d.sq){S.sel.q=d.sq;renderStage()}
+  else if(d.si!=null){S.sel.inv=+d.si;renderStage()}
+  else if(d.fr!=null){S.free.root=+d.fr;renderStage()}
+  else if(d.fq){S.free.q=d.fq;S.free.inv=0;renderStage()}
+  else if(d.fi!=null){S.free.inv=+d.fi;renderStage()}
+  else if(d.act==='freeplay'){const n=freeNotes();if(n){S.mark={};n.forEach(m=>S.mark[m]='hint');paint();play(n,true)}}
+  else if(d.act==='replay'){play(S.cur.notes,S.mode==='chord',true)}
+  else if(d.act==='check'){checkChord()}
+  else if(d.act==='next'||d.act==='skip'){if(d.act==='skip'&&!S.answered){S.streak=0}newQ();renderStage();play(S.cur.notes,S.mode==='chord',true)}
+});
+
+buildKb();newQ();full();
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
